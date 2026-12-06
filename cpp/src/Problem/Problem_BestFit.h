@@ -94,7 +94,8 @@ void ReadData(char name[], TProblemData &data)
 // ============================================================================
 // 3. DECODER: BEST FIT (Cheapest Insertion - All Positions)
 // ============================================================================
-double DecoderImpl(TSol &s, const TProblemData &data)
+double DecoderImpl(const TSol &s, const TProblemData &data,
+                   std::vector<std::vector<int>> *schedule = nullptr)
 {
     const int np = data.num_products;
     const int nm = data.num_machines;
@@ -123,6 +124,7 @@ double DecoderImpl(TSol &s, const TProblemData &data)
         int best_pos = -1;
         double min_delta_cost = std::numeric_limits<double>::infinity();
         double best_time_increase = 0.0;
+        double chosen_delta_cost = 0.0;
 
         for (int m = 0; m < nm; ++m) {
             double rate = data.production_rates[p * nm + m];
@@ -162,11 +164,13 @@ double DecoderImpl(TSol &s, const TProblemData &data)
                         best_machine = m;
                         best_pos = pos;
                         best_time_increase = delta_time;
+                        chosen_delta_cost = delta_cost;
                     } else if (std::abs(delta_cost - min_delta_cost) < 1e-6 && best_machine != -1) {
                         if (rate > data.production_rates[p * nm + best_machine]) {
                             best_machine = m;
                             best_pos = pos;
                             best_time_increase = delta_time;
+                            chosen_delta_cost = delta_cost;
                         }
                     }
                 }
@@ -178,12 +182,13 @@ double DecoderImpl(TSol &s, const TProblemData &data)
             machine_seqs[best_machine].insert(
                 machine_seqs[best_machine].begin() + best_pos, p);
             machine_loads[best_machine] += best_time_increase;
-            total_setup_cost += min_delta_cost;
+            total_setup_cost += chosen_delta_cost;
         } else {
             penalty += 100000.0 + (data.demands[p] * 1000.0);
         }
     }
     
+    if (schedule) schedule->swap(machine_seqs);
     return total_setup_cost + penalty;
 }
 
@@ -200,70 +205,9 @@ void FreeMemoryProblem(TProblemData &data)
 // PrintSolution: Reconstruct and print the solution (for debugging/verification)
 void PrintSolution(TSol &s, const TProblemData &data)
 {
-    const int np = data.num_products;
+    std::vector<std::vector<int>> machine_seqs;
+    DecoderImpl(s, data, &machine_seqs);
     const int nm = data.num_machines;
-    
-    std::vector<int> sorted_products(np);
-    std::iota(sorted_products.begin(), sorted_products.end(), 0);
-    std::sort(sorted_products.begin(), sorted_products.end(), [&](int i, int j) {
-        return s.rk[i] == s.rk[j] ? i < j : s.rk[i] < s.rk[j];
-    });
-
-    std::vector<std::vector<int>> machine_seqs(nm);
-    std::vector<double> machine_loads(nm, 0.0);
-
-    auto idx = [np, nm](int prev, int curr, int m) {
-        return (prev * np * nm) + (curr * nm) + m;
-    };
-
-    for (int p : sorted_products) {
-        int best_machine = -1;
-        int best_pos = -1;
-        double min_delta_cost = std::numeric_limits<double>::infinity();
-        double best_time_increase = 0.0;
-
-        for (int m = 0; m < nm; ++m) {
-            double rate = data.production_rates[p * nm + m];
-            if (rate <= 1e-6) continue;
-            double prod_time = data.demands[p] / rate;
-            const auto& seq = machine_seqs[m];
-            int seq_len = seq.size();
-
-            for (int pos = 0; pos <= seq_len; ++pos) {
-                int prev = (pos == 0) ? data.initial_state[m] : seq[pos - 1];
-                int next = (pos < seq_len) ? seq[pos] : -1;
-
-                double cost_add = data.setup_costs[idx(prev, p, m)];
-                double cost_rem = 0.0;
-                if (next != -1) {
-                    cost_add += data.setup_costs[idx(p, next, m)];
-                    cost_rem = data.setup_costs[idx(prev, next, m)];
-                }
-                double delta_cost = cost_add - cost_rem;
-
-                double time_add = data.setup_times[idx(prev, p, m)];
-                double time_rem = 0.0;
-                if (next != -1) {
-                    time_add += data.setup_times[idx(p, next, m)];
-                    time_rem = data.setup_times[idx(prev, next, m)];
-                }
-                double delta_time = time_add + prod_time - time_rem;
-
-                if (machine_loads[m] + delta_time <= data.machine_capacities[m]) {
-                    if (delta_cost < min_delta_cost) {
-                        min_delta_cost = delta_cost;
-                        best_machine = m;
-                        best_pos = pos;
-                        best_time_increase = delta_time;
-                    }
-                }
-            }
-        }
-        if (best_machine != -1) {
-            machine_seqs[best_machine].insert(machine_seqs[best_machine].begin() + best_pos, p);
-            machine_loads[best_machine] += best_time_increase;
-        }
-    }
 
     printf("\n=== SEQUENCE_START ===\n");
     printf("[");

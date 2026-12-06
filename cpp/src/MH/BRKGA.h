@@ -97,7 +97,7 @@ static void UpdatePopSize(int p, double pe, double pm, double rhoe, std::vector 
  Method: BRKGA
  Description: search process of the BRKGA
 *************************************************************************************/
-void BRKGA(const TRunData &runData, const TProblemData &data)
+void BRKGA(const TRunData &runData, const TProblemData &data, const char *paramFile = nullptr)
 {
     const char* method = "BRKGA";
     int p = 0;          	                    // size of population
@@ -144,7 +144,7 @@ void BRKGA(const TRunData &runData, const TProblemData &data)
     std::vector<std::vector<double>> parameters;
     parameters.resize(numPar);
 
-    readParameters(method, runData.control, parameters, numPar);
+    readParameters(method, runData.control, parameters, numPar, paramFile);
 
     // offline control
     if (runData.control == 0){
@@ -250,7 +250,7 @@ void BRKGA(const TRunData &runData, const TProblemData &data)
         }
         
         // We'll introduce 'pm' mutants:
-        for (int i = p - (int)(p*pm) - (int)(p*pe); i < p; i++){
+        for (int i = p - (int)(p*pm); i < p; i++){
             if (stop_execution.load()) return;      
             
             CreateInitialSolutions(PopInter[i], data.n);
@@ -263,7 +263,7 @@ void BRKGA(const TRunData &runData, const TProblemData &data)
         Pop = PopInter;   
 
         // Appy local search in one elite solution
-        int pos = irandomico(0, (int)p*pe);
+        int pos = irandomico(0, (int)(p*pe) - 1);
         NelderMeadSearch(Pop[pos], data);
 
         // Sort population in increase order of fitness

@@ -1,0 +1,30 @@
+{
+  "machine": {
+    "host": "245fe3e7eb27",
+    "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "model": "AMD EPYC 9V74 80-Core Processor",
+    "allowed_cpu_ids": [
+      0,
+      1,
+      2
+    ],
+    "cpu_quota": 2.0,
+    "cpu_budget": 2.0
+  },
+  "instances": [
+    "/workspace/PCD/instances/100_5_v2.txt",
+    "/workspace/PCD/instances/300_5_v2.txt"
+  ],
+  "workers": [
+    1,
+    2,
+    4,
+    6,
+    7,
+    8
+  ],
+  "seconds": 3.0,
+  "repetitions": 3,
+  "first_seed": 2026,
+  "mpi_version": "mpirun (Open MPI) 5.0.7"
+}

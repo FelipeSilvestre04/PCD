@@ -61,124 +61,10 @@ void CreateInitialSolutions(TSol &s, const int n)
     }
 }
 
-/************************************************************************************
- Method: CretePoolSolutions
- Description: Create a pool of solutions with different solutions
-*************************************************************************************/
-void CreatePoolSolutions(const TProblemData &data, const int sizePool)
-{
-    #pragma omp critical
-    {
-        for (int i = 0; i < sizePool; i++){
-            CreateInitialSolutions(pool[i], data.n);
-            
-            // First solution: set Alpha (last key) ≈ 1.0 for Global CI seed
-            if (i == 0) {
-                pool[i].rk[data.n - 1] = 0.999;
-            }
-            
-            pool[i].ofv = Decoder(pool[i], data);
-            pool[i].best_time = get_time_in_seconds();
-        }
-
-        // sort pool in increasing order of fitness
-        for (int i = 0; i < sizePool - 1; i++) {
-            int minIndex = i;
-
-            for (int j = i + 1; j < sizePool; j++) {
-                if (pool[j].ofv < pool[minIndex].ofv) {
-                    minIndex = j;
-                }
-            }
-
-            // change solutions
-            if (minIndex != i) {
-                TSol aux = pool[i];
-                pool[i] = pool[minIndex];
-                pool[minIndex] = aux;
-            }
-        }
-
-        // verify if similar solutions exist in the pool
-        int clone = 0;
-        for (int i = sizePool-1; i >0 ; i--){
-            if (pool[i].ofv == pool[i-1].ofv){
-                for (int j=0; j<0.2*data.n; j++){
-                    int pos = irandomico(0, data.n-1);
-                    pool[i].rk[pos] = randomico(0, 1);
-                }
-                pool[i].ofv = Decoder(pool[i], data);
-                clone = 1;
-            }
-        }
-
-        // sort pool in increasing order of fitness
-        if (clone)
-        {
-            for (int i = 0; i < sizePool - 1; i++) {
-                int minIndex = i;
-    
-                for (int j = i + 1; j < sizePool; j++) {
-                    if (pool[j].ofv < pool[minIndex].ofv) {
-                        minIndex = j;
-                    }
-                }
-    
-                // change solutions
-                if (minIndex != i) {
-                    TSol aux = pool[i];
-                    pool[i] = pool[minIndex];
-                    pool[minIndex] = aux;
-                }
-            }
-        }
-    }
-}
-
-/************************************************************************************
- Method: UpdatePoolSolutions
- Description: Update the pool with different solutions
-*************************************************************************************/
-void UpdatePoolSolutions(TSol s, const char*  mh, const int debug)
-{
-    #pragma omp critical
-    {   
-        // Checks if it already exists in the pool
-        bool exists = false;
-        for (int i = 0; i < (int)pool.size(); i++) {
-            if (pool[i].ofv == s.ofv) {
-                exists = true;
-                break;
-            }
-        }
-
-        // print that a new best solution was found
-        if (s.ofv < pool[0].ofv && debug) 
-        {
-            // get the current thread ID
-            int thread_id = omp_get_thread_num();   
-            printf("\nBest solution: %.10lf (Thread: %d - MH: %s)", s.ofv, thread_id, mh);
-        } 
-
-        // Goes from back to front
-        if (!exists)
-        {
-            // update the runtime to find this solution
-            s.best_time = get_time_in_seconds();
-    
-            // update the metaheuristic that found this solution
-            strcpy(s.nameMH, mh);
-
-            // insert the new solution
-            int i;
-            for (i = (int)pool.size()-1; i > 0 && pool[i - 1].ofv > s.ofv; i--) {
-                pool[i] = pool[i - 1]; // Push to the right
-            }
-
-            pool[i] = s; 
-        }
-    }
-}
+// The comparison drivers provide the same operations through their transport.
+#ifndef RKO_EXTERNAL_POOL
+#include "LegacyPool.h"
+#endif
 
 /************************************************************************************
  Method: ShakeSolution
@@ -279,18 +165,14 @@ void NelderMeadSearch(TSol &x1, const TProblemData &data)
     // elite points
     int k1, k2;
     do {
-        k1 = irandomico(0,pool.size()-1);
-        k2 = irandomico(0,pool.size()-1);
+        k1 = irandomico(0,PoolSize()-1);
+        k2 = irandomico(0,PoolSize()-1);
     }
     while (k1 == k2);
 
     // TSol x1 = x;
     TSol x2, x3;
-    #pragma omp critical
-    {
-        x2 = pool[k1];
-        x3 = pool[k2];
-    }
+    GetPoolSolutions(k1, k2, x2, x3);
 
     // internal points
     TSol x_r;
@@ -794,22 +676,19 @@ void RVND(TSol &s, const TProblemData &data, const int &strategy, std::vector<in
  Description: Read the parameter values of the MH
 *************************************************************************************/
 void readParameters(const char*  method, int control, 
-                    std::vector<std::vector<double>> &parameters, int numPar)
+                    std::vector<std::vector<double>> &parameters, int numPar,
+                    const char *paramFile = nullptr)
 {
     #pragma omp critical
     {  
-        char paramFile[256];
-        if (control == 0){
-            strncpy(paramFile,"config/ParametersOffline.txt",255);
-        }
-        else{
-            strncpy(paramFile,"config/ParametersOnline.txt",255);
+        if (!paramFile) {
+            paramFile = control == 0 ? "config/ParametersOffline.txt" : "config/ParametersOnline.txt";
         }
 
         FILE *file = fopen(paramFile, "r");
         if (file == NULL) {
-            printf("Error in open file %s.\n", paramFile);
-            getchar();
+            fprintf(stderr, "Could not open RKO parameters in %s\n", paramFile);
+            std::exit(EXIT_FAILURE);
         }
 
         char line[100];     // Buffer line
